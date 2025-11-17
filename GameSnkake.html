@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Snake — Single File Game</title>
+  <style>
+    :root{--bg:#0b1220;--panel:#0f1724;--accent:#00e676;--muted:#98a0b3}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial}
+    body{background:linear-gradient(180deg,#071020 0%, #071726 100%);display:flex;align-items:center;justify-content:center;padding:20px;color:var(--muted)}
+    .container{width:100%;max-width:900px;background:rgba(255,255,255,0.02);border-radius:12px;padding:18px;box-shadow:0 8px 30px rgba(2,6,23,0.6);display:grid;grid-template-columns:1fr 300px;gap:18px}
+    .panel{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:14px;border-radius:10px}
+    canvas{display:block;width:100%;height:auto;border-radius:8px;background:linear-gradient(180deg,#071426,#04101a);box-shadow:inset 0 2px 10px rgba(0,0,0,0.6)}
+    h1{margin:4px 0 10px;font-size:18px;color:#e6f7ef}
+    .meta{display:flex;gap:10px;align-items:center}
+    .score{font-weight:700;color:var(--accent);font-size:22px}
+    button{background:#0b1220;border:1px solid rgba(255,255,255,0.04);padding:8px 10px;border-radius:8px;color:var(--muted);cursor:pointer}
+    button.primary{background:var(--accent);color:#04121a;border:0;padding:10px 12px}
+    .controls{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+    .kbd{display:inline-grid;place-items:center;padding:8px 10px;border-radius:6px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.02)}
+    .footer{font-size:13px;color:rgba(255,255,255,0.35);margin-top:12px}
+    /* mobile touch area */
+    .touch-controls{display:flex;gap:6px;justify-content:center;margin-top:12px}
+    .touch-button{width:56px;height:56px;border-radius:10px;display:grid;place-items:center;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.03);font-weight:700}
+    @media (max-width:880px){.container{grid-template-columns:1fr;}}
+  </style>
+</head>
+<body>
+  <div class="container">   
+    <div class="panel">
+      <h1>Snake — Classic Arcade</h1>
+      <div class="meta">
+        <div class="score">Score: <span id="score">0</span></div>
+        <div style="flex:1"></div>
+        <button id="btn-pause">Pause</button>
+        <button id="btn-restart" class="primary">Restart</button>
+      </div>
+
+      <div style="margin-top:12px">
+        <canvas id="game" width="560" height="560"></canvas>
+      </div>
+
+      <div class="footer">Use arrow keys or WASD to play. On mobile, use the touch buttons below.</div>
+
+      <div class="touch-controls" aria-hidden="false" style="margin-top:12px">
+        <div style="display:grid;grid-template-columns:56px 56px 56px;gap:6px;">
+          <div></div>
+          <div class="touch-button" id="t-up">↑</div>
+          <div></div>
+          <div class="touch-button" id="t-left">←</div>
+          <div class="touch-button" id="t-down">↓</div>
+          <div class="touch-button" id="t-right">→</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h1>How to play</h1>
+      <p>Move the snake to eat apples. Each apple grows the snake and increases the score. Avoid hitting walls or your own tail.</p>
+
+      <h1 style="margin-top:12px">Settings</h1>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
+        <label>Speed</label>
+        <input id="speed" type="range" min="4" max="16" value="8" />
+      </div>
+
+      <div style="margin-top:12px">
+        <strong>Controls</strong>
+        <div style="margin-top:8px">
+          <span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span>
+          <div style="margin-top:8px;color:var(--muted)">Also supported: W A S D</div>
+        </div>
+      </div>
+
+      <h1 style="margin-top:12px">Top Tips</h1>
+      <ol>
+        <li>Don't rush into tight corners.</li>
+        <li>Use the walls to loop around and control length.</li>
+        <li>Adjust speed to your comfort.</li>
+      </ol>
+    </div>
+  </div>
+
+<script>
+// Snake game in a single file
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const btnPause = document.getElementById('btn-pause');
+  const btnRestart = document.getElementById('btn-restart');
+  const speedRange = document.getElementById('speed');
+
+  const gridSize = 20; // pixels per cell
+  const cols = Math.floor(canvas.width / gridSize);
+  const rows = Math.floor(canvas.height / gridSize);
+
+  let snake;
+  let apple;
+  let dir; // {x,y}
+  let nextDir;
+  let running = true;
+  let score = 0;
+  let gameTickMs = 1000 / parseInt(speedRange.value);
+  let tickTimer = null;
+
+  function reset() {
+    snake = [ {x: Math.floor(cols/2), y: Math.floor(rows/2)} ];
+    dir = {x:0,y:0};
+    nextDir = {x:0,y:0};
+    placeApple();
+    score = 0;
+    running = true;
+    scoreEl.textContent = score;
+  }
+
+  function placeApple(){
+    while(true){
+      const p = {x: Math.floor(Math.random()*cols), y: Math.floor(Math.random()*rows)};
+      if(!snake.some(s => s.x===p.x && s.y===p.y)){ apple = p; break; }
+    }
+  }
+
+  function step(){
+    if(!running) return;
+    // apply buffered direction (prevents reversing into yourself)
+    if((nextDir.x !== -dir.x || nextDir.y !== -dir.y) || dir.x===0 && dir.y===0){ dir = nextDir; }
+    // move
+    if(dir.x===0 && dir.y===0) return; // not moving yet
+    const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+    // wall collision -> game over
+    if(head.x < 0 || head.y < 0 || head.x >= cols || head.y >= rows){ gameOver(); return; }
+    // self collision
+    if(snake.some(s => s.x===head.x && s.y===head.y)){ gameOver(); return; }
+    snake.unshift(head);
+    // eat apple
+    if(head.x===apple.x && head.y===apple.y){ score += 1; scoreEl.textContent = score; placeApple(); }
+    else { snake.pop(); }
+  }
+
+  function gameOver(){
+    running = false;
+    btnPause.textContent = 'Paused';
+    // draw final state then show alert
+    draw();
+    setTimeout(()=>{
+      if(confirm('Game over — score: ' + score + '\nRestart?')) restart();
+    }, 50);
+  }
+
+  function restart(){
+    reset();
+  }
+
+  function drawGrid(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    // subtle grid
+    ctx.fillStyle = '#04121a';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+  }
+
+  function draw(){
+    drawGrid();
+    // draw apple
+    ctx.fillStyle = '#ff4d6d';
+    roundRectFill(apple.x*gridSize + 2, apple.y*gridSize + 2, gridSize-4, gridSize-4, 4);
+    // draw snake
+    for(let i=0;i<snake.length;i++){
+      const s = snake[i];
+      if(i===0){
+        // head
+        ctx.fillStyle = '#00e676';
+        roundRectFill(s.x*gridSize + 1, s.y*gridSize + 1, gridSize-2, gridSize-2, 6);
+      } else {
+        ctx.fillStyle = '#2fe087';
+        roundRectFill(s.x*gridSize + 1.5, s.y*gridSize + 1.5, gridSize-3, gridSize-3, 4);
+      }
+    }
+  }
+
+  function roundRectFill(x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // input
+  window.addEventListener('keydown', e => {
+    const key = e.key;
+    if(key === 'ArrowUp' || key==='w' || key==='W'){ nextDir = {x:0,y:-1}; }
+    if(key === 'ArrowDown' || key==='s' || key==='S'){ nextDir = {x:0,y:1}; }
+    if(key === 'ArrowLeft' || key==='a' || key==='A'){ nextDir = {x:-1,y:0}; }
+    if(key === 'ArrowRight' || key==='d' || key==='D'){ nextDir = {x:1,y:0}; }
+    if(key === ' '){ // space toggles pause
+      running = !running;
+      btnPause.textContent = running? 'Pause':'Resume';
+    }
+  });
+
+  // touch buttons
+  document.getElementById('t-up').addEventListener('touchstart', ()=>nextDir={x:0,y:-1});
+  document.getElementById('t-down').addEventListener('touchstart', ()=>nextDir={x:0,y:1});
+  document.getElementById('t-left').addEventListener('touchstart', ()=>nextDir={x:-1,y:0});
+  document.getElementById('t-right').addEventListener('touchstart', ()=>nextDir={x:1,y:0});
+
+  // buttons
+  btnPause.addEventListener('click', ()=>{ running = !running; btnPause.textContent = running? 'Pause':'Resume'; });
+  btnRestart.addEventListener('click', ()=>{ restart(); });
+
+  // speed change
+  speedRange.addEventListener('input', ()=>{
+    const v = parseInt(speedRange.value);
+    gameTickMs = 1000 / v;
+    if(tickTimer){ clearInterval(tickTimer); tickTimer = setInterval(tick, gameTickMs); }
+  });
+
+  function tick(){ step(); draw(); }
+
+  // initialize
+  reset();
+  // default speed
+  gameTickMs = 1000 / parseInt(speedRange.value);
+  tickTimer = setInterval(tick, gameTickMs);
+  draw();
+
+  // resize canvas crispness for devicePixelRatio
+  function fixCanvas(){
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.width;
+    const h = canvas.height;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  fixCanvas();
+  window.addEventListener('resize', ()=>{ /* nothing heavy here */ });
+
+})();
+</script>
+</body>
+</html>
